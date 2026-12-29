@@ -15,9 +15,12 @@ jobs:
 
       - name: Extract ZIP and detect project directory
         run: |
-          if [ -f "SeraAI.zip" ] && [ ! -f "settings.gradle.kts" ] && [ ! -f "SeraAI/settings.gradle.kts" ]; then
-            echo "Found SeraAI.zip — extracting..."
-            unzip -qo SeraAI.zip
+          if [ ! -f "settings.gradle.kts" ] && [ ! -f "SeraAI/settings.gradle.kts" ]; then
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Found $ZIP_FILE — extracting..."
+              unzip -qo "$ZIP_FILE"
+            fi
           fi
 
           SETTINGS_PATH=$(find . -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
