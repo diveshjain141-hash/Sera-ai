@@ -5,85 +5,46 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
+
+      - name: Detect project directory
+        run: |
+          if [ -f "settings.gradle.kts" ]; then
+            echo "PROJ_DIR=." >> "$GITHUB_ENV"
+          elif [ -f "SeraAI/settings.gradle.kts" ]; then
+            echo "PROJ_DIR=SeraAI" >> "$GITHUB_ENV"
+          else
+            echo "Error: settings.gradle.kts not found in repo root or SeraAI/."
+            ls -la
+            exit 1
+          fi
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          java-version: '17'
+          distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
         with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          gradle-version: '8.10.2'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+      - name: Build Sera AI Debug APK
+        working-directory: ${{ env.PROJ_DIR }}
+        run: gradle assembleDebug --stacktrace
+
+      - name: Prepare SeraAI.apk
+        run: cp "${{ env.PROJ_DIR }}/app/build/outputs/apk/debug/app-debug.apk" SeraAI.apk
+
+      - name: Upload SeraAI.apk Artifact
+        uses: actions/upload-artifact@v4
         with:
-          gradle-version: "8.10.2"
-
-      - name: Locate project, patch, and build Sera AI Debug APK
-        shell: bash
-        run: |
-          set -e
-          SETTINGS_FILE="$(find . -maxdepth 4 -name 'settings.gradle.kts' -not -path './.git/*' -print -quit)"
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            ZIP_FILE="$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' -print -quit)"
-            if [ -n "$ZIP_FILE" ]; then
-              echo "Found zip file: $ZIP_FILE — extracting automatically..."
-              rm -rf _extracted && mkdir -p _extracted
-              unzip -oq "$ZIP_FILE" -d _extracted
-              SETTINGS_FILE="$(find _extracted -maxdepth 4 -name 'settings.gradle.kts' -print -quit)"
-            fi
-          fi
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::Could not find settings.gradle.kts in the repo or inside any .zip file."
-            find . -maxdepth 4 -not -path './.git/*'
-            exit 1
-          fi
-
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "Building Gradle project in: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-
-          # Fix MainActivity.kt missing default onClick parameter on lines 194 & 208
-          sed -i 's/onClick: () -> Unit): TextView/onClick: () -> Unit = {}): TextView/g' app/src/main/java/com/sera/ai/ui/MainActivity.kt
-
-          # Use monochrome vector icon for status bar notifications (avoids white square on Android 12+)
-          if [ -f app/src/main/res/drawable/ic_stat_sera.xml ]; then
-            sed -i 's/\.setSmallIcon(R\.mipmap\.ic_launcher)/.setSmallIcon(R.drawable.ic_stat_sera)/g' app/src/main/java/com/sera/ai/service/DynamicIslandService.kt
-          fi
-
-          gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Rename APK to Sera-AI.apk
-        shell: bash
-        run: |
-          set -e
-          APK_PATH="$(find . -name 'app-debug.apk' -path '*/build/outputs/apk/debug/*' -print -quit)"
-          if [ -z "$APK_PATH" ]; then
-            echo "::error::app-debug.apk was not found after build."
-            exit 1
-          fi
-          mkdir -p out
-          cp "$APK_PATH" out/Sera-AI.apk
-          ls -lh out/Sera-AI.apk
-
-      - name: Upload Sera AI APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: Sera-AI-APK
-          path: out/Sera-AI.apk
-          if-no-files-found: error
-          retention-days: 30
+          name: SeraAI-apk
+          path: SeraAI.apk
